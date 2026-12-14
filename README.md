@@ -6,23 +6,38 @@ DispatchFlow is a full-stack delivery dispatch platform that combines asynchrono
 
 It manages the delivery lifecycle from order creation to completion, providing visibility into driver assignment decisions, delivery progress, and estimated delivery times.
 
-## 🚀 Live Demo & Public Links
+## 🚀 Live Links (Public Demo & Authorization)
 
-DispatchFlow is publicly accessible in **read-only mode** — recruiters, interviewers, and visitors can open the dashboard directly and explore live database-backed records without creating an account.
+DispatchFlow supports both **instant public exploration** and **authenticated dispatch operations**:
 
-- **Live Dashboard (Public Explorer):** https://dispatch-flow-six.vercel.app
-- **Backend API:** https://dispatchflow-as2e.onrender.com
-- **API Health Check:** https://dispatchflow-as2e.onrender.com/api/health
-- **GitHub Repository:** https://github.com/anishWkx/DispatchFlow
+| Mode | Link | What You Can Do |
+|---|---|---|
+| **Public Demo (No Login Required)** | https://dispatch-flow-six.vercel.app | Explore live queue metrics, deliveries, driver fleet, Leaflet fleet map, delivery timelines, and ML ETA analytics directly from the production database. |
+| **Authorized Dispatch (Sign In / Register)** | https://dispatch-flow-six.vercel.app *(click **Sign in**)* | Sign in as an **Admin** or **Operator** (or register a new Operator account) to create deliveries, trigger BullMQ processing, and watch live driver assignment & GPS tracking. |
+| **Backend API** | https://dispatchflow-as2e.onrender.com | Express.js + Socket.IO API server |
+| **API Health Check** | https://dispatchflow-as2e.onrender.com/api/health | Public service health endpoint |
+| **GitHub Repository** | https://github.com/anishWkx/DispatchFlow | Source code and CI workflows |
 
-### Public Read-Only Endpoints (No Login Required)
+### How to Create Deliveries in the Live Demo (Authorized Mode)
+
+1. Open the live dashboard: https://dispatch-flow-six.vercel.app
+2. Click **Sign in** (top bar) or **Operator / Admin sign in** (sidebar).
+3. Click **Register**, enter your name, email, and a password (at least 8 characters) to create an **Operator** account, and sign in.
+4. On the **Overview** page, use **Create a delivery** to pick a **Pickup location**, **Drop-off location**, and **Priority** (`high`, `normal`, or `low`).
+5. Watch the live lifecycle update in real time via Socket.IO: BullMQ worker queuing → TensorFlow.js ML driver recommendation & assignment → simulated OSRM road GPS tracking on the map → updated ETA analytics.
+
+### Public Read-Only API Endpoints (No Login Required)
 
 - **Recent Deliveries:** https://dispatchflow-as2e.onrender.com/api/deliveries
 - **Driver Fleet:** https://dispatchflow-as2e.onrender.com/api/drivers
 - **Queue Analytics Summary:** https://dispatchflow-as2e.onrender.com/api/deliveries/analytics/summary
 - **ML ETA Analytics:** https://dispatchflow-as2e.onrender.com/api/deliveries/analytics/eta
 
-> **Note:** All read endpoints expose only sanitized, non-sensitive operational fields. State-changing operations (such as creating deliveries) remain protected behind JWT authentication and `admin` / `operator` role authorization via the **Sign in** button.
+### Authorization & Security Model
+
+- **Public Read-Only (`GET`):** Dashboard, delivery list/details, driver availability, queue summary, and ETA analytics endpoints are accessible without a token and expose only sanitized, non-sensitive operational fields.
+- **Protected Write Operations (`POST` / `PUT` / `PATCH` / `DELETE`):** Creating deliveries (`POST /api/deliveries`) and state-changing operations require a valid JWT (`Authorization: Bearer <token>`) and an `admin` or `operator` role.
+- **Role Safety:** Public registration (`POST /api/auth/register`) assigns the `operator` role only; unauthenticated Socket.IO clients operate in read-only observer mode and cannot trigger protected server operations.
 
 ## ✨ Features
 
