@@ -1,11 +1,17 @@
 const express = require("express");
 const { getDrivers } = require("../data/driverManager");
+const {
+  pickApprovedFields,
+  APPROVED_DRIVER_FIELDS,
+} = require("../utils/sanitizePublicFields");
 
 const router = express.Router();
 
 router.get("/", async (req, res) => {
   try {
-    const drivers = await getDrivers();
+    const drivers = (await getDrivers()).map((driver) =>
+      pickApprovedFields(driver, APPROVED_DRIVER_FIELDS)
+    );
 
     res.json({
       success: true,

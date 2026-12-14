@@ -1,5 +1,6 @@
 const express = require("express");
 const request = require("supertest");
+const jwt = require("jsonwebtoken");
 
 jest.mock("../config/db", () => ({
   execute: jest.fn(),
@@ -25,8 +26,25 @@ app.use(express.json());
 app.use("/api/deliveries", deliveryRoutes);
 
 describe("DispatchFlow Delivery Queue Failure Handling", () => {
+  const originalSecret = process.env.JWT_SECRET;
+  let operatorToken;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    process.env.JWT_SECRET = "test-secret";
+    operatorToken = jwt.sign(
+      { userId: 1, email: "operator@example.com", role: "operator" },
+      process.env.JWT_SECRET,
+      { expiresIn: "1h", issuer: "dispatchflow-api" }
+    );
+  });
+
+  afterAll(() => {
+    if (originalSecret === undefined) {
+      delete process.env.JWT_SECRET;
+    } else {
+      process.env.JWT_SECRET = originalSecret;
+    }
   });
 
   test("should mark delivery as failed when Redis queue insertion fails", async () => {
@@ -45,6 +63,7 @@ describe("DispatchFlow Delivery Queue Failure Handling", () => {
 
       const response = await request(app)
         .post("/api/deliveries")
+        .set("Authorization", `Bearer ${operatorToken}`)
         .send({
           pickup: "VIT-AP Campus",
           dropoff: "Mangalagiri",
@@ -88,6 +107,7 @@ describe("DispatchFlow Delivery Queue Failure Handling", () => {
 
       const response = await request(app)
         .post("/api/deliveries")
+        .set("Authorization", `Bearer ${operatorToken}`)
         .send({
           pickup: "Namburu",
           dropoff: "Guntur",
@@ -119,6 +139,7 @@ describe("DispatchFlow Delivery Queue Failure Handling", () => {
 
       const response = await request(app)
         .post("/api/deliveries")
+        .set("Authorization", `Bearer ${operatorToken}`)
         .send({
           pickup: "VIT-AP Campus",
           dropoff: "Guntur",

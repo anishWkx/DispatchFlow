@@ -1914,6 +1914,150 @@ footer span {
   font-size: 12px;
 }
 
+.account-panel .account-signin-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #a5b4fc;
+  font-weight: 600;
+}
+
+.account-role-badge {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #c7d2fe;
+  background: rgba(99, 102, 241, 0.18);
+  border: 1px solid rgba(129, 140, 248, 0.3);
+}
+
+.auth-back-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 12px !important;
+  color: #9ca6b8 !important;
+  background: transparent !important;
+  border: 1px solid #343b49 !important;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500 !important;
+  cursor: pointer;
+}
+
+.auth-back-button:hover {
+  color: #f4f6fb !important;
+  border-color: #6366f1 !important;
+}
+
+.auth-screen.light-theme {
+  background: linear-gradient(135deg, #f3f6ff 0%, #edf1ff 45%, #f8f4ff 100%);
+  color: #1e293b;
+}
+
+.auth-screen.light-theme .auth-card {
+  background: #ffffff;
+  border-color: #dfe5f5;
+  box-shadow: 0 24px 70px rgba(100, 116, 139, 0.16);
+}
+
+.auth-screen.light-theme .auth-brand p,
+.auth-screen.light-theme .auth-description,
+.auth-screen.light-theme .auth-switch {
+  color: #64748b;
+}
+
+.auth-screen.light-theme .auth-card input {
+  background: #f8faff;
+  border-color: #d8e0f0;
+  color: #1e293b;
+}
+
+.auth-screen.light-theme .auth-back-button {
+  color: #475569 !important;
+  border-color: #d8e0f0 !important;
+}
+
+.signin-button {
+  border: 1px solid #3c465c;
+  border-radius: 11px;
+  background: rgba(99, 102, 241, 0.16);
+  color: #c7d2fe;
+  padding: 11px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.signin-button:hover {
+  background: rgba(99, 102, 241, 0.28);
+  border-color: #818cf8;
+  transform: translateY(-1px);
+}
+
+.light-theme .signin-button {
+  border-color: #c7d2fe;
+  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+  color: #4338ca;
+}
+
+.light-theme .account-panel .account-signin-button {
+  color: #4f46e5;
+}
+
+.light-theme .account-role-badge {
+  color: #4338ca;
+  background: #e0e7ff;
+  border-color: #c7d2fe;
+}
+
+.public-readonly-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.public-readonly-text h3 {
+  margin: 6px 0 4px;
+  font-size: 16px;
+}
+
+.public-readonly-text p {
+  margin: 0;
+  color: #9ca6b8;
+  font-size: 13px;
+}
+
+.light-theme .public-readonly-text p {
+  color: #64748b;
+}
+
+.public-readonly-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #a5b4fc;
+}
+
+.light-theme .public-readonly-badge {
+  color: #4f46e5;
+}
+
 /* All Deliveries search, filters, and pagination */
 .delivery-toolbar {
   display: grid;

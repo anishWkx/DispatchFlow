@@ -32,11 +32,25 @@ app.get("/api/health", (req, res) => {
   });
 });
 
+// Enforce JWT authentication on all write/mutation requests while
+// keeping read-only GET endpoints publicly accessible.
+function requireAuthForWrites(req, res, next) {
+  if (
+    req.method === "GET" ||
+    req.method === "HEAD" ||
+    req.method === "OPTIONS"
+  ) {
+    return next();
+  }
+
+  return authenticateToken(req, res, next);
+}
+
 // Public authentication routes
 app.use("/api/auth", authRoutes);
 
-// Protected routes
-app.use("/api/deliveries", authenticateToken, deliveryRoutes);
-app.use("/api/drivers", authenticateToken, driverRoutes);
+// Public read endpoints + JWT-protected write endpoints
+app.use("/api/deliveries", requireAuthForWrites, deliveryRoutes);
+app.use("/api/drivers", requireAuthForWrites, driverRoutes);
 
 module.exports = app;

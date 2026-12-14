@@ -19,6 +19,10 @@ jest.mock("../routes/deliveryRoutes", () => {
     res.json({ success: true, message: "Deliveries route reached" });
   });
 
+  router.post("/", (req, res) => {
+    res.status(201).json({ success: true, message: "Create delivery route reached" });
+  });
+
   return router;
 });
 
@@ -79,38 +83,66 @@ describe("DispatchFlow Express Application Integration", () => {
     expect(response.body.message).toBe("Login route reached");
   });
 
-  test("should reject delivery requests without authentication", async () => {
+  test("should allow public read-only delivery requests without authentication", async () => {
     const response = await request(app)
       .get("/api/deliveries");
-
-    expect(response.statusCode).toBe(401);
-    expect(response.body.message).toBe("Unauthorized");
-  });
-
-  test("should allow authenticated delivery requests", async () => {
-    const response = await request(app)
-      .get("/api/deliveries")
-      .set("Authorization", "Bearer valid-test-token");
 
     expect(response.statusCode).toBe(200);
     expect(response.body.message).toBe("Deliveries route reached");
   });
 
-  test("should reject driver requests without authentication", async () => {
+  test("should allow HEAD requests on public read endpoints", async () => {
     const response = await request(app)
-      .get("/api/drivers");
+      .head("/api/deliveries");
+
+    expect(response.statusCode).toBe(200);
+  });
+
+  test("should reject creating deliveries without authentication", async () => {
+    const response = await request(app)
+      .post("/api/deliveries")
+      .send({ pickup: "VIT-AP Campus", dropoff: "Namburu", priority: "normal" });
 
     expect(response.statusCode).toBe(401);
     expect(response.body.message).toBe("Unauthorized");
   });
 
-  test("should allow authenticated driver requests", async () => {
+  test("should allow authenticated delivery creation requests", async () => {
     const response = await request(app)
-      .get("/api/drivers")
-      .set("Authorization", "Bearer valid-test-token");
+      .post("/api/deliveries")
+      .set("Authorization", "Bearer valid-test-token")
+      .send({ pickup: "VIT-AP Campus", dropoff: "Namburu", priority: "normal" });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.body.message).toBe("Create delivery route reached");
+  });
+
+  test("should reject unauthenticated delivery update and delete attempts", async () => {
+    const putResponse = await request(app).put("/api/deliveries/1").send({});
+    const patchResponse = await request(app).patch("/api/deliveries/1").send({});
+    const deleteResponse = await request(app).delete("/api/deliveries/1");
+
+    expect(putResponse.statusCode).toBe(401);
+    expect(patchResponse.statusCode).toBe(401);
+    expect(deleteResponse.statusCode).toBe(401);
+  });
+
+  test("should allow public read-only driver requests without authentication", async () => {
+    const response = await request(app)
+      .get("/api/drivers");
 
     expect(response.statusCode).toBe(200);
     expect(response.body.message).toBe("Drivers route reached");
+  });
+
+  test("should reject unauthenticated driver write operations", async () => {
+    const assignResponse = await request(app).post("/api/drivers/assign").send({});
+    const releaseResponse = await request(app).post("/api/drivers/release").send({});
+    const patchResponse = await request(app).patch("/api/drivers/1").send({});
+
+    expect(assignResponse.statusCode).toBe(401);
+    expect(releaseResponse.statusCode).toBe(401);
+    expect(patchResponse.statusCode).toBe(401);
   });
 
   test("should return 404 for an unknown API route", async () => {

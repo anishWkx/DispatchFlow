@@ -21,8 +21,11 @@ function initializeSocket(httpServer) {
   io.use((socket, next) => {
     const token = socket.handshake.auth?.token;
 
+    // Allow unauthenticated visitors as read-only dashboard observers.
     if (!token) {
-      return next(new Error("Authentication token required"));
+      socket.user = null;
+      socket.isAuthenticated = false;
+      return next();
     }
 
     if (!process.env.JWT_SECRET) {
@@ -43,6 +46,7 @@ function initializeSocket(httpServer) {
           email: decoded.email,
           role: decoded.role,
         };
+        socket.isAuthenticated = true;
 
         next();
       }
@@ -50,10 +54,27 @@ function initializeSocket(httpServer) {
   });
 
   io.on("connection", (socket) => {
-    console.log(`Socket connected: user ${socket.user.userId}`);
+    const clientLabel = socket.isAuthenticated
+      ? `user ${socket.user.userId}`
+      : `public observer ${socket.id}`;
+
+    console.log(`Socket connected: ${clientLabel}`);
+
+    // Prevent any client-emitted Socket.IO events from triggering protected operations.
+    socket.onAny((eventName, ...args) => {
+      const ack = args[args.length - 1];
+      if (typeof ack === "function") {
+        ack({
+          success: false,
+          message: socket.isAuthenticated
+            ? `Socket event "${eventName}" is not supported`
+            : "Authentication required for protected operations",
+        });
+      }
+    });
 
     socket.on("disconnect", () => {
-      console.log(`Socket disconnected: user ${socket.user.userId}`);
+      console.log(`Socket disconnected: ${clientLabel}`);
     });
   });
 

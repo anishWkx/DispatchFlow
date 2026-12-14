@@ -3,6 +3,17 @@ const router = express.Router();
 const { deliveryQueue } = require("../queues/deliveryQueue");
 const pool = require("../config/db");
 const { emitDeliveryUpdate } = require("../realtime/socket");
+const {
+  authenticateToken,
+  authorizeRoles,
+} = require("../middleware/authMiddleware");
+const {
+  pickApprovedFields,
+  APPROVED_DELIVERY_FIELDS,
+  APPROVED_DELIVERY_RESULT_FIELDS,
+  APPROVED_TIMELINE_FIELDS,
+  APPROVED_ETA_COMPARISON_FIELDS,
+} = require("../utils/sanitizePublicFields");
 
 const priorityMap = {
   high: 1,
@@ -10,8 +21,37 @@ const priorityMap = {
   low: 10,
 };
 
-// Create a delivery job
-router.post("/", async (req, res) => {
+function sanitizePublicDelivery(delivery, job, jobState, timeline) {
+  const safeDelivery = pickApprovedFields(delivery, APPROVED_DELIVERY_FIELDS);
+  const safeResult = job?.returnvalue
+    ? pickApprovedFields(job.returnvalue, APPROVED_DELIVERY_RESULT_FIELDS)
+    : null;
+
+  const formatted = {
+    ...safeDelivery,
+    jobId: job?.id || null,
+    queueStatus: job ? jobState : null,
+    progress: job?.progress || null,
+    result: safeResult,
+    failedReason: job?.failedReason || null,
+  };
+
+  if (timeline !== undefined) {
+    formatted.timeline =
+      timeline && Object.keys(timeline).length > 0
+        ? pickApprovedFields(timeline, APPROVED_TIMELINE_FIELDS)
+        : {};
+  }
+
+  return formatted;
+}
+
+// Create a delivery job (Admin or Operator only)
+router.post(
+  "/",
+  authenticateToken,
+  authorizeRoles("admin", "operator"),
+  async (req, res) => {
   let deliveryId;
 
   try {
@@ -97,7 +137,8 @@ router.get("/", async (req, res) => {
     const totalCount = Number(countRows[0].total);
 
     const [rows] = await pool.execute(
-      `SELECT * FROM deliveries
+      `SELECT id, pickup, dropoff, priority, status, driver_id, created_at, completed_at
+       FROM deliveries
        ORDER BY created_at DESC
        LIMIT 50`
     );
@@ -107,15 +148,9 @@ router.get("/", async (req, res) => {
         const job = await deliveryQueue.getJob(
           `delivery-${delivery.id}`
         );
+        const jobState = job ? await job.getState() : null;
 
-        return {
-          ...delivery,
-          jobId: job?.id || null,
-          queueStatus: job ? await job.getState() : null,
-          progress: job?.progress || null,
-          result: job?.returnvalue || null,
-          failedReason: job?.failedReason || null,
-        };
+        return sanitizePublicDelivery(delivery, job, jobState);
       })
     );
 
@@ -265,17 +300,20 @@ router.get("/analytics/eta", async (req, res) => {
       const baseline = Number(row.baselineEtaSeconds);
       const simulated = Number(row.simulatedEtaSeconds);
 
-      return {
-        ...row,
-        deliveryId: Number(row.deliveryId),
-        predictedEtaSeconds: predicted,
-        baselineEtaSeconds: baseline,
-        simulatedEtaSeconds: simulated,
-        mlAbsoluteErrorSeconds: Math.abs(simulated - predicted),
-        mlSignedErrorSeconds: simulated - predicted,
-        baselineAbsoluteErrorSeconds: Math.abs(simulated - baseline),
-        baselineSignedErrorSeconds: simulated - baseline,
-      };
+      return pickApprovedFields(
+        {
+          ...row,
+          deliveryId: Number(row.deliveryId),
+          predictedEtaSeconds: predicted,
+          baselineEtaSeconds: baseline,
+          simulatedEtaSeconds: simulated,
+          mlAbsoluteErrorSeconds: Math.abs(simulated - predicted),
+          mlSignedErrorSeconds: simulated - predicted,
+          baselineAbsoluteErrorSeconds: Math.abs(simulated - baseline),
+          baselineSignedErrorSeconds: simulated - baseline,
+        },
+        APPROVED_ETA_COMPARISON_FIELDS
+      );
     });
 
     const count = comparisons.length;
@@ -382,7 +420,9 @@ router.get("/:id", async (req, res) => {
     }
 
     const [rows] = await pool.execute(
-      "SELECT * FROM deliveries WHERE id = ?",
+      `SELECT id, pickup, dropoff, priority, status, driver_id, created_at, completed_at
+       FROM deliveries
+       WHERE id = ?`,
       [deliveryId]
     );
 
@@ -413,18 +453,11 @@ router.get("/:id", async (req, res) => {
     const job = await deliveryQueue.getJob(
       `delivery-${deliveryId}`
     );
+    const jobState = job ? await job.getState() : null;
 
     return res.json({
       success: true,
-      delivery: {
-        ...delivery,
-        timeline,
-        jobId: job?.id || null,
-        queueStatus: job ? await job.getState() : null,
-        progress: job?.progress || null,
-        result: job?.returnvalue || null,
-        failedReason: job?.failedReason || null,
-      },
+      delivery: sanitizePublicDelivery(delivery, job, jobState, timeline),
     });
   } catch (error) {
     console.error("Get delivery error:", error);

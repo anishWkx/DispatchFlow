@@ -20,6 +20,9 @@ import {
   CalendarClock,
   Sun,
   Moon,
+  LogIn,
+  Lock,
+  ArrowLeft,
 } from "lucide-react";
 import "./App.css";
 import locationConfig from "../../shared/locations.json";
@@ -104,13 +107,38 @@ function formatDuration(milliseconds) {
     : `${seconds.toFixed(1)}s`;
 }
 
-function AuthScreen({ onAuthenticated }) {
+function isTokenExpired(token) {
+  if (!token || typeof token !== "string") return true;
+
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return true;
+
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(base64));
+
+    if (typeof payload.exp !== "number") return false;
+    return payload.exp * 1000 <= Date.now();
+  } catch {
+    return true;
+  }
+}
+
+function getAuthHeaders(token) {
+  return token ? { Authorization: `Bearer ${token}` } : undefined;
+}
+
+function AuthScreen({ onAuthenticated, onClose, initialMessage = "", theme = "dark" }) {
   const [mode, setMode] = useState("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(initialMessage);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setMessage(initialMessage);
+  }, [initialMessage]);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -153,7 +181,7 @@ function AuthScreen({ onAuthenticated }) {
   }
 
   return (
-    <main className="auth-screen">
+    <main className={`auth-screen ${theme === "light" ? "light-theme" : ""}`}>
       <form className="auth-card" onSubmit={handleSubmit}>
         <div className="auth-brand">
           <Truck size={28} />
@@ -164,8 +192,8 @@ function AuthScreen({ onAuthenticated }) {
         <h2>{mode === "login" ? "Welcome back" : "Create your account"}</h2>
         <p className="auth-description">
           {mode === "login"
-            ? "Sign in to manage your delivery operations."
-            : "Register to access your DispatchFlow dashboard."}
+            ? "Sign in with an Admin or Operator account to manage deliveries."
+            : "Register an operator account to dispatch deliveries."}
         </p>
 
         {mode === "register" && (
@@ -217,12 +245,23 @@ function AuthScreen({ onAuthenticated }) {
             {mode === "login" ? "Register" : "Sign In"}
           </button>
         </p>
+
+        {onClose && (
+          <button
+            type="button"
+            className="auth-back-button"
+            onClick={onClose}
+          >
+            <ArrowLeft size={15} />
+            Back to public dashboard
+          </button>
+        )}
       </form>
     </main>
   );
 }
 
-function CreateDelivery({ onCreated, token }) {
+function CreateDelivery({ onCreated, token, onUnauthorized }) {
   const [pickup, setPickup] = useState("VIT-AP Campus");
   const [dropoff, setDropoff] = useState("Namburu");
   const [priority, setPriority] = useState("normal");
@@ -245,6 +284,13 @@ function CreateDelivery({ onCreated, token }) {
         },
         body: JSON.stringify({ pickup, dropoff, priority }),
       });
+
+      if (response.status === 401) {
+        if (onUnauthorized) {
+          onUnauthorized("Your session has expired. Please sign in again.");
+        }
+        return;
+      }
 
       const data = await response.json();
 
@@ -522,7 +568,7 @@ function DeliveryDetails({
           </div>
           <div>
             <span>Created</span>
-            <strong>{formatTime(delivery.createdAt)}</strong>
+            <strong>{formatTime(delivery.createdAt || delivery.created_at)}</strong>
           </div>
         </div>
 
@@ -636,7 +682,7 @@ function DeliveryDetails({
 }
 
 
-function EtaAnalytics({ token }) {
+function EtaAnalytics({ token, onUnauthorized }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -647,17 +693,20 @@ function EtaAnalytics({ token }) {
     setError("");
 
     try {
-      const response = await fetch(`${API}/api/deliveries/analytics/eta`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      const headers = getAuthHeaders(token);
+      const response = await fetch(
+        `${API}/api/deliveries/analytics/eta`,
+        headers ? { headers } : undefined
+      );
+
+      if (response.status === 401 && token) {
+        if (onUnauthorized) {
+          onUnauthorized("Your session has expired. Please sign in again.");
+        }
+        return;
+      }
 
       const result = await response.json();
-
-      if (response.status === 401) {
-        throw new Error("Your session has expired. Please sign in again.");
-      }
 
       if (!response.ok || !result.success) {
         throw new Error(result.message || "Could not load ETA analytics.");
@@ -1323,11 +1372,21 @@ function App() {
   useEffect(() => {
     localStorage.setItem("dispatchflow-theme", theme);
   }, [theme]);
-  const [token, setToken] = useState(
-    () => sessionStorage.getItem("dispatchflow_token") || ""
-  );
+  const [token, setToken] = useState(() => {
+    const storedToken = sessionStorage.getItem("dispatchflow_token") || "";
+    if (storedToken && isTokenExpired(storedToken)) {
+      sessionStorage.removeItem("dispatchflow_token");
+      sessionStorage.removeItem("dispatchflow_user");
+      return "";
+    }
+    return storedToken;
+  });
 
   const [user, setUser] = useState(() => {
+    const storedToken = sessionStorage.getItem("dispatchflow_token") || "";
+    if (!storedToken || isTokenExpired(storedToken)) {
+      return null;
+    }
     try {
       return JSON.parse(sessionStorage.getItem("dispatchflow_user") || "null");
     } catch {
@@ -1335,11 +1394,17 @@ function App() {
     }
   });
 
+  const [showAuthScreen, setShowAuthScreen] = useState(false);
+  const [authPromptMessage, setAuthPromptMessage] = useState("");
+
   function handleAuthenticated(newToken, userData) {
     sessionStorage.setItem("dispatchflow_token", newToken);
     sessionStorage.setItem("dispatchflow_user", JSON.stringify(userData));
     setToken(newToken);
     setUser(userData);
+    setShowAuthScreen(false);
+    setAuthPromptMessage("");
+    setError("");
   }
 
   function handleLogout() {
@@ -1347,12 +1412,17 @@ function App() {
     sessionStorage.removeItem("dispatchflow_user");
     setToken("");
     setUser(null);
-    setDeliveries([]);
-    setDrivers([]);
-    setTrackingPositions({});
     setSelectedDelivery(null);
-    setAnalytics(emptyAnalytics);
     setError("");
+  }
+
+  function handleSessionExpired(message = "Your session has expired. Please sign in again.") {
+    sessionStorage.removeItem("dispatchflow_token");
+    sessionStorage.removeItem("dispatchflow_user");
+    setToken("");
+    setUser(null);
+    setAuthPromptMessage(message);
+    setShowAuthScreen(true);
   }
   const [activePage, setActivePage] = useState("overview");
   const [deliveries, setDeliveries] = useState([]);
@@ -1381,26 +1451,23 @@ const [drivers, setDrivers] = useState([]);
     setRefreshing(true);
 
     try {
+      const headers = getAuthHeaders(token);
+      const requestOptions = headers ? { headers } : undefined;
+
       const [deliveryResponse, driverResponse, analyticsResponse] =
         await Promise.all([
-          fetch(`${API}/api/deliveries`, {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-          fetch(`${API}/api/drivers`, {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
-          fetch(`${API}/api/deliveries/analytics/summary`, {
-            headers: { Authorization: `Bearer ${token}` },
-          }),
+          fetch(`${API}/api/deliveries`, requestOptions),
+          fetch(`${API}/api/drivers`, requestOptions),
+          fetch(`${API}/api/deliveries/analytics/summary`, requestOptions),
         ]);
 
       if (
-        deliveryResponse.status === 401 ||
-        driverResponse.status === 401 ||
-        analyticsResponse.status === 401
+        token &&
+        (deliveryResponse.status === 401 ||
+          driverResponse.status === 401 ||
+          analyticsResponse.status === 401)
       ) {
-        handleLogout();
-        setError("Your session has expired. Please sign in again.");
+        handleSessionExpired("Your session has expired. Please sign in again.");
         return;
       }
 
@@ -1438,7 +1505,7 @@ const [drivers, setDrivers] = useState([]);
     } catch (err) {
       console.error("Dashboard loading error:", err);
       setError(
-        "Cannot connect to the backend. Check that DispatchFlow is running on port 5001."
+        "Cannot connect to the backend. Please check the server connection and try again."
       );
     } finally {
       setLoading(false);
@@ -1452,13 +1519,14 @@ const [drivers, setDrivers] = useState([]);
     setDetailLoading(true);
 
     try {
-      const response = await fetch(`${API}/api/deliveries/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const headers = getAuthHeaders(token);
+      const response = await fetch(
+        `${API}/api/deliveries/${id}`,
+        headers ? { headers } : undefined
+      );
 
-      if (response.status === 401) {
-        handleLogout();
-        setDetailError("Your session has expired. Please sign in again.");
+      if (response.status === 401 && token) {
+        handleSessionExpired("Your session has expired. Please sign in again.");
         return;
       }
       const data = await response.json();
@@ -1477,23 +1545,18 @@ const [drivers, setDrivers] = useState([]);
   }
 
   useEffect(() => {
-    if (!token) {
-      setLoading(false);
-      return;
-    }
-
     loadDashboard();
   }, [token]);
 
   useEffect(() => {
-  if (!token) return;
-
-  const socket = io(API, {
-    auth: {
-      token,
-    },
+  const socketOptions = {
     reconnection: true,
-  });
+  };
+  if (token) {
+    socketOptions.auth = { token };
+  }
+
+  const socket = io(API, socketOptions);
 
   socket.on("connect", () => {
     console.log("DispatchFlow live connection established");
@@ -1604,8 +1667,22 @@ const [drivers, setDrivers] = useState([]);
 
   const totalDeliveries = totalDeliveryCount;
 
-  if (!token) {
-    return <AuthScreen onAuthenticated={handleAuthenticated} />;
+  const isAuthorizedDispatcher =
+    Boolean(token) &&
+    (user?.role === "admin" || user?.role === "operator");
+
+  if (showAuthScreen) {
+    return (
+      <AuthScreen
+        onAuthenticated={handleAuthenticated}
+        onClose={() => {
+          setShowAuthScreen(false);
+          setAuthPromptMessage("");
+        }}
+        initialMessage={authPromptMessage}
+        theme={theme}
+      />
+    );
   }
 
   return (
@@ -1636,18 +1713,35 @@ const [drivers, setDrivers] = useState([]);
         </button>
 
         <div className="sidebar-bottom">
-          <div className="account-panel">
-            <div className="account-label">SIGNED IN AS</div>
-            <strong>{user?.name || user?.email || "DispatchFlow user"}</strong>
-            <button type="button" onClick={handleLogout}>
-              Sign out
-            </button>
-          </div>
+          {token && user ? (
+            <div className="account-panel">
+              <div className="account-label">SIGNED IN AS</div>
+              <strong>{user?.name || user?.email || "DispatchFlow user"}</strong>
+              {user?.role && (
+                <span className="account-role-badge">{user.role}</span>
+              )}
+              <button type="button" onClick={handleLogout}>
+                Sign out
+              </button>
+            </div>
+          ) : (
+            <div className="account-panel">
+              <div className="account-label">PUBLIC ACCESS</div>
+              <strong>Read-only explorer</strong>
+              <button
+                type="button"
+                className="account-signin-button"
+                onClick={() => setShowAuthScreen(true)}
+              >
+                <LogIn size={13} />
+                Operator / Admin sign in
+              </button>
+            </div>
+          )}
           <div className="system-indicator">
             <span /> System monitor
           </div>
           <p>Dispatch engine v1.0</p>
-          <p>Local development</p>
         </div>
       </aside>
 
@@ -1676,6 +1770,17 @@ const [drivers, setDrivers] = useState([]);
           </div>
 
           <div className="topbar-actions">
+            {!token && (
+              <button
+                type="button"
+                className="signin-button"
+                onClick={() => setShowAuthScreen(true)}
+              >
+                <LogIn size={16} />
+                <span>Sign in</span>
+              </button>
+            )}
+
             <button
               type="button"
               className="theme-toggle"
@@ -1799,7 +1904,40 @@ const [drivers, setDrivers] = useState([]);
 
         {activePage === "overview" && (
           <>
-            <CreateDelivery onCreated={loadDashboard} token={token} />
+            {isAuthorizedDispatcher ? (
+              <CreateDelivery
+                onCreated={loadDashboard}
+                token={token}
+                onUnauthorized={handleSessionExpired}
+              />
+            ) : (
+              <section className="panel create-delivery-panel public-readonly-panel">
+                <div className="public-readonly-content">
+                  <div className="public-readonly-text">
+                    <div className="public-readonly-badge">
+                      <Lock size={14} />
+                      <span>{token ? "RESTRICTED ACCESS" : "PUBLIC READ-ONLY MODE"}</span>
+                    </div>
+                    <h3>Dispatch new delivery</h3>
+                    <p>
+                      {token
+                        ? "Your account role does not have permission to dispatch new deliveries."
+                        : "Explore live queue metrics, active routes, drivers, and ML ETA analytics. Sign in as an Admin or Operator to create deliveries."}
+                    </p>
+                  </div>
+                  {!token && (
+                    <button
+                      type="button"
+                      className="refresh-button"
+                      onClick={() => setShowAuthScreen(true)}
+                    >
+                      <LogIn size={16} />
+                      Sign in to dispatch
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
             <DispatchMap
               deliveries={deliveries}
               drivers={drivers}
@@ -1881,7 +2019,7 @@ const [drivers, setDrivers] = useState([]);
                             </span>
                           </td>
                           <td className="time-cell">
-                            {formatTime(delivery.createdAt)}
+                            {formatTime(delivery.createdAt || delivery.created_at)}
                           </td>
                         </tr>
                       ))}
@@ -2158,7 +2296,12 @@ const [drivers, setDrivers] = useState([]);
           </section>
         )}
 
-        {activePage === "eta" && <EtaAnalytics token={token} />}
+        {activePage === "eta" && (
+          <EtaAnalytics
+            token={token}
+            onUnauthorized={handleSessionExpired}
+          />
+        )}
 
         <footer>
           DispatchFlow · Queue-based delivery dispatch simulator
