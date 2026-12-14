@@ -6,11 +6,23 @@ DispatchFlow is a full-stack delivery dispatch platform that combines asynchrono
 
 It manages the delivery lifecycle from order creation to completion, providing visibility into driver assignment decisions, delivery progress, and estimated delivery times.
 
-## 🚀 Live Demo
+## 🚀 Live Demo & Public Links
 
-- **Frontend:** https://dispatch-flow-six.vercel.app
+DispatchFlow is publicly accessible in **read-only mode** — recruiters, interviewers, and visitors can open the dashboard directly and explore live database-backed records without creating an account.
+
+- **Live Dashboard (Public Explorer):** https://dispatch-flow-six.vercel.app
 - **Backend API:** https://dispatchflow-as2e.onrender.com
-- **API Health:** https://dispatchflow-as2e.onrender.com/api/health
+- **API Health Check:** https://dispatchflow-as2e.onrender.com/api/health
+- **GitHub Repository:** https://github.com/anishWkx/DispatchFlow
+
+### Public Read-Only Endpoints (No Login Required)
+
+- **Recent Deliveries:** https://dispatchflow-as2e.onrender.com/api/deliveries
+- **Driver Fleet:** https://dispatchflow-as2e.onrender.com/api/drivers
+- **Queue Analytics Summary:** https://dispatchflow-as2e.onrender.com/api/deliveries/analytics/summary
+- **ML ETA Analytics:** https://dispatchflow-as2e.onrender.com/api/deliveries/analytics/eta
+
+> **Note:** All read endpoints expose only sanitized, non-sensitive operational fields. State-changing operations (such as creating deliveries) remain protected behind JWT authentication and `admin` / `operator` role authorization via the **Sign in** button.
 
 ## ✨ Features
 
@@ -26,12 +38,12 @@ It manages the delivery lifecycle from order creation to completion, providing v
 - Automatic retries with exponential backoff.
 - Background worker for delivery assignment and processing.
 
-### 3. Authentication & Persistence
-- JWT-based authentication.
-- Password hashing using bcrypt.
-- MySQL/TiDB Cloud database integration.
-- Persistent users, drivers, deliveries, and assignment records.
-- Protected API endpoints with role-based authorization.
+### 3. Public Access, Authentication & Persistence
+- Public read-only dashboard access with sanitized API responses (no login required to explore).
+- JWT-based authentication and bcrypt password hashing for authorized operators and admins.
+- Role-based authorization (`admin` and `operator`) enforced on delivery creation and mutation endpoints.
+- Read-only Socket.IO observer support with client event blocking for unauthenticated connections.
+- MySQL/TiDB Cloud database integration for persistent users, drivers, deliveries, and assignment records.
 
 ### 4. Intelligent Driver Recommendations
 - Evaluates available drivers using delivery-related factors.
@@ -101,8 +113,8 @@ The tests cover API endpoints, authentication, authorization middleware, deliver
 
 | Metric | Result |
 |---|---:|
-| Test Suites | 11 passed |
-| Automated Tests | 63 passed |
+| Test Suites | 13 passed |
+| Automated Tests | 85 passed |
 | Statement Coverage | 100% |
 | Branch Coverage | 100% |
 | Function Coverage | 100% |
@@ -214,6 +226,8 @@ DispatchFlow/
 │   ├── data/
 │   ├── ml/
 │   ├── routes/
+│   ├── utils/
+│   │   └── sanitizePublicFields.js
 │   ├── workers/
 │   └── tests/
 │       ├── analytics.test.js
@@ -226,6 +240,8 @@ DispatchFlow/
 │       ├── deliveryQueueFailure.test.js
 │       ├── driver.test.js
 │       ├── health.test.js
+│       ├── publicAccessSecurity.test.js
+│       ├── socket.test.js
 │       └── tracking.test.js
 │
 ├── package.json
