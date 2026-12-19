@@ -85,6 +85,38 @@ describe("DispatchFlow Socket.IO Security & Real-Time Updates", () => {
     });
   });
 
+  test("should authenticate operator JWT and reject expired JWT", (done) => {
+    const operatorToken = jwt.sign(
+      { userId: 12, email: "operator@dispatchflow.com", role: "operator" },
+      process.env.JWT_SECRET,
+      { expiresIn: "1h", issuer: "dispatchflow-api" }
+    );
+
+    const expiredToken = jwt.sign(
+      { userId: 12, email: "operator@dispatchflow.com", role: "operator" },
+      process.env.JWT_SECRET,
+      { expiresIn: -10, issuer: "dispatchflow-api" }
+    );
+
+    const opSocket = { handshake: { auth: { token: operatorToken } } };
+    middleware(opSocket, (err) => {
+      expect(err).toBeUndefined();
+      expect(opSocket.isAuthenticated).toBe(true);
+      expect(opSocket.user).toEqual({
+        userId: 12,
+        email: "operator@dispatchflow.com",
+        role: "operator",
+      });
+
+      const expiredSocket = { handshake: { auth: { token: expiredToken } } };
+      middleware(expiredSocket, (expiredErr) => {
+        expect(expiredErr).toBeInstanceOf(Error);
+        expect(expiredErr.message).toBe("Invalid or expired authentication token");
+        done();
+      });
+    });
+  });
+
   test("should block client-emitted events on both public and authenticated sockets", () => {
     const logSpy = jest.spyOn(console, "log").mockImplementation(() => {});
 

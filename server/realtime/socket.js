@@ -1,21 +1,18 @@
 
 const { Server } = require("socket.io");
 const jwt = require("jsonwebtoken");
+const {
+  SOCKET_CORS_OPTIONS,
+  allowSocketRequest,
+} = require("../config/cors");
 
 let io;
 
 function initializeSocket(httpServer) {
   io = new Server(httpServer, {
-    cors: {
-    origin: [
-  "https://dispatch-flow-six.vercel.app",
-  "https://dispatch-flow-git-main-anish-and-team.vercel.app",
-  "http://localhost:5173",
-  "http://localhost:5174",
-  "http://localhost:5175",
-],
-      methods: ["GET", "POST"],
-    },
+    cors: SOCKET_CORS_OPTIONS,
+    allowRequest: allowSocketRequest,
+    transports: ["polling", "websocket"],
   });
 
   io.use((socket, next) => {
