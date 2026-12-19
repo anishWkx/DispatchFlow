@@ -21,9 +21,9 @@ DispatchFlow supports both **instant public exploration** and **authenticated di
 ### How to Create Deliveries in the Live Demo (Authorized Mode)
 
 1. Open the live dashboard: https://dispatch-flow-six.vercel.app
-2. Click **Sign in** (top bar) or **Operator / Admin sign in** (sidebar).
+2. Click **Sign in** (top bar) or **Sign in to dispatch** (sidebar).
 3. Click **Register**, enter your name, email, and a password (at least 8 characters) to create an **Operator** account, and sign in.
-4. On the **Overview** page, use **Create a delivery** to pick a **Pickup location**, **Drop-off location**, and **Priority** (`high`, `normal`, or `low`).
+4. On the **Overview** page, open the **Dispatch** tab in the right-hand operations rail to pick a **Pickup hub**, **Drop-off hub** (must be different), and **Priority** (`high`, `normal`, or `low`), then click **Create delivery**.
 5. Watch the live lifecycle update in real time via Socket.IO: BullMQ worker queuing → TensorFlow.js ML driver recommendation & assignment → simulated OSRM road GPS tracking on the map → updated ETA analytics.
 
 ### Public Read-Only API Endpoints (No Login Required)
@@ -38,6 +38,7 @@ DispatchFlow supports both **instant public exploration** and **authenticated di
 - **Public Read-Only (`GET`):** Dashboard, delivery list/details, driver availability, queue summary, and ETA analytics endpoints are accessible without a token and expose only sanitized, non-sensitive operational fields.
 - **Protected Write Operations (`POST` / `PUT` / `PATCH` / `DELETE`):** Creating deliveries (`POST /api/deliveries`) and state-changing operations require a valid JWT (`Authorization: Bearer <token>`) and an `admin` or `operator` role.
 - **Role Safety:** Public registration (`POST /api/auth/register`) assigns the `operator` role only; unauthenticated Socket.IO clients operate in read-only observer mode and cannot trigger protected server operations.
+- **Unified CORS Policy:** Express and Socket.IO share a single origin allowlist in `server/config/cors.js` with `credentials: true`, wildcard (`*`) rejection, and handshake-level enforcement (`allowRequest`) across both HTTP polling and WebSocket upgrades. Additional origins can be configured via the comma-separated `CORS_ORIGINS` environment variable.
 
 ## ✨ Features
 
@@ -84,24 +85,26 @@ DispatchFlow supports both **instant public exploration** and **authenticated di
 - Track MAE and RMSE metrics.
 - Analyze model predictions through the dashboard.
 
-### 7. Delivery Timeline & Real-Time Updates
-- Track assignment, pickup, transit, and delivery milestones.
-- Persist delivery lifecycle timestamps.
-- Display delivery progress in the dashboard.
-- Support real-time updates using Socket.IO.
+### 7. Delivery Timeline, Fleet Map & Real-Time Console
+- True-black obsidian dark theme and matching light theme with shared CSS design tokens.
+- Split operations console with a tabbed right-hand rail (**Active** · **Dispatch** · **Drivers**), compact KPI strip, and full-width recent deliveries table synced with map selection.
+- Slide-over **Delivery Inspector** drawer with **Timeline** and **ML Ranking** tabs, plus CSV export, search/date/status/priority filters, skeleton loading states, toast notifications, and live Socket.IO status pills (`Observer live` / `Socket live` / `Syncing` / `Offline`).
+- Interactive Leaflet fleet command map using keyless OpenStreetMap tiles graded for dark/light mode, OSRM road geometry, inline SVG vehicle markers with live pulse rings, auto-fit bounds, and a selected-job telemetry dock.
+- Persist delivery lifecycle timestamps (`assigned`, `picked_up`, `in_transit`, `delivered`) and stream updates in real time via Socket.IO (`polling` + `websocket` transports).
 
 ## 🛠️ Tech Stack
 
 | Category | Technologies |
 |---|---|
-| Frontend | React, Vite, JavaScript, CSS |
+| Frontend | React 19, Vite, JavaScript, CSS, Lucide React |
+| Mapping & Routing | Leaflet, React-Leaflet, OpenStreetMap tiles, OSRM |
 | Backend | Node.js, Express.js |
 | Database | MySQL, TiDB Cloud |
 | Queue Processing | BullMQ, Redis |
-| Authentication | JWT, bcrypt |
-| Real-Time Communication | Socket.IO |
+| Authentication & Security | JWT, bcrypt, shared Express/Socket.IO CORS allowlist |
+| Real-Time Communication | Socket.IO (HTTP polling + WebSocket upgrade) |
 | Machine Learning | TensorFlow.js |
-| Data Visualization | Recharts |
+| Data Visualization | Interactive SVG charts with hover tooltips |
 | Testing | Jest, Supertest |
 | CI/CD | GitHub Actions |
 | Frontend Deployment | Vercel |
@@ -122,14 +125,14 @@ DispatchFlow supports both **instant public exploration** and **authenticated di
 
 DispatchFlow includes an automated backend testing suite built using **Jest and Supertest**.
 
-The tests cover API endpoints, authentication, authorization middleware, delivery processing, driver management, tracking, analytics, and error handling.
+The tests cover API endpoints, authentication, authorization middleware, Express and Socket.IO CORS enforcement (including polling preflight and WebSocket upgrades), delivery processing, driver management, tracking, analytics, and error handling.
 
 ### Test Results
 
 | Metric | Result |
 |---|---:|
-| Test Suites | 13 passed |
-| Automated Tests | 85 passed |
+| Test Suites | 14 passed |
+| Automated Tests | 92 passed |
 | Statement Coverage | 100% |
 | Branch Coverage | 100% |
 | Function Coverage | 100% |
@@ -183,6 +186,9 @@ npm install
 
 Configure the required database, Redis, and authentication environment variables for your local setup.
 
+Optional backend environment variable:
+- `CORS_ORIGINS` — comma-separated list of additional allowed browser origins (defaults already include `https://dispatch-flow-six.vercel.app`, `https://dispatch-flow-git-main-anish-and-team.vercel.app`, and `http://localhost:5173`–`5175`; wildcard `*` entries are ignored).
+
 ### 3. Start the Backend
 
 From the project root:
@@ -210,6 +216,16 @@ npm run dev
 
 The frontend and backend will now run locally.
 
+Optional frontend environment variable:
+- `VITE_API_URL` (in `client/.env.local`) — backend API base URL. When unset, the client defaults to `https://dispatchflow-as2e.onrender.com`.
+
+Frontend verification commands:
+
+```bash
+npm --prefix client run build
+npm --prefix client run lint
+```
+
 ## ☁️ Deployment
 
 | Component | Platform |
@@ -228,18 +244,30 @@ DispatchFlow/
 │       └── tests.yml
 │
 ├── client/
+│   ├── index.html
 │   ├── src/
 │   │   ├── App.jsx
 │   │   ├── App.css
-│   │   └── dispatchMap.jsx
+│   │   ├── index.css
+│   │   ├── dispatchMap.jsx
+│   │   └── DispatchMap.css
 │   └── package.json
+│
+├── shared/
+│   └── locations.json
 │
 ├── server/
 │   ├── app.js
 │   ├── server.js
 │   ├── config/
+│   │   ├── cors.js
+│   │   └── db.js
 │   ├── data/
+│   ├── middleware/
+│   │   └── authMiddleware.js
 │   ├── ml/
+│   ├── realtime/
+│   │   └── socket.js
 │   ├── routes/
 │   ├── utils/
 │   │   └── sanitizePublicFields.js
@@ -250,6 +278,7 @@ DispatchFlow/
 │       ├── auth.test.js
 │       ├── authErrors.test.js
 │       ├── authMiddleware.test.js
+│       ├── cors.test.js
 │       ├── delivery.test.js
 │       ├── deliveryList.test.js
 │       ├── deliveryQueueFailure.test.js
