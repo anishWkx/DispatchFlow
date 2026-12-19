@@ -149,6 +149,15 @@
   background: var(--bg);
 }
 
+/* Keyless OpenStreetMap tiles graded to match obsidian dark & light themes */
+.map-panel.is-dark .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.84) contrast(0.96) saturate(0.45);
+}
+
+.map-panel.is-light .leaflet-tile-pane {
+  filter: saturate(0.68) brightness(1.01) contrast(0.96);
+}
+
 /* Subtle polish on Leaflet built-in controls */
 .leaflet-control-zoom {
   border: 1px solid var(--border-strong) !important;

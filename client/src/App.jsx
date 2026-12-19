@@ -35,8 +35,9 @@ import {
 import "./App.css";
 import locationConfig from "../../shared/locations.json";
 
-const API =
-  import.meta.env.VITE_API_URL || "https://dispatchflow-as2e.onrender.com";
+const API = (
+  import.meta.env.VITE_API_URL || "https://dispatchflow-as2e.onrender.com"
+).replace(/\/+$/, "");
 
 const ACTIVE_STATUSES = ["assigned", "picked_up", "in_transit"];
 
@@ -1766,7 +1767,7 @@ function App() {
     } catch (err) {
       console.error("Dashboard loading error:", err);
       setError(
-        "Cannot connect to the backend. Please check the server connection and try again."
+        `Cannot connect to backend at ${API}. Start the server or wait a moment if it is waking up.`
       );
     } finally {
       setLoading(false);
@@ -1867,6 +1868,10 @@ function App() {
 
     socket.on("connect", () => {
       setConnectionState("live");
+    });
+
+    socket.io.on("reconnect", () => {
+      loadDashboard();
     });
 
     socket.on("disconnect", () => {
@@ -2260,9 +2265,17 @@ function App() {
         </header>
 
         {error && (
-          <div className="error-banner">
+          <div className="error-banner" role="alert">
             <AlertTriangle size={16} />
-            {error}
+            <span>{error}</span>
+            <button
+              type="button"
+              className="btn error-retry-btn"
+              onClick={loadDashboard}
+              disabled={refreshing}
+            >
+              {refreshing ? "Retrying…" : "Retry"}
+            </button>
           </div>
         )}
 

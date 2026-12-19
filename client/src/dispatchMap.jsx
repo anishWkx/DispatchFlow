@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   MapContainer,
   TileLayer,
@@ -194,6 +194,18 @@ function getTrackingPosition(tracking) {
 
 function MapControls({ positions, focusKey, focusPositions }) {
   const map = useMap();
+  const hasFittedInitial = useRef(false);
+
+  useEffect(() => {
+    if (!hasFittedInitial.current && positions.length > 1) {
+      hasFittedInitial.current = true;
+      map.fitBounds(positions, {
+        padding: [48, 48],
+        maxZoom: 12,
+        animate: false,
+      });
+    }
+  }, [map, positions]);
 
   useEffect(() => {
     if (focusKey && focusPositions.length > 1) {
@@ -501,16 +513,15 @@ export default function DispatchMap({
     return pts;
   }, [routePositions, pickup, dropoff]);
 
-  const tileUrl =
-    theme === "light"
-      ? "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-      : "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
+  const tileUrl = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
   const tileAttribution =
-    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
   return (
-    <section className="map-panel">
+    <section
+      className={`map-panel ${theme === "light" ? "is-light" : "is-dark"}`}
+    >
       <div className="map-panel-header">
         <div className="map-panel-title">
           <span className="map-eyebrow">
@@ -555,10 +566,8 @@ export default function DispatchMap({
           className="leaflet-map"
         >
           <TileLayer
-            key={theme}
             attribution={tileAttribution}
             url={tileUrl}
-            subdomains="abcd"
             maxZoom={19}
           />
 
