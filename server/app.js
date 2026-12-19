@@ -9,10 +9,11 @@ const driverRoutes = require("./routes/driverRoutes");
 const {
   authenticateToken,
 } = require("./middleware/authMiddleware");
+const { EXPRESS_CORS_OPTIONS } = require("./config/cors");
 
 const app = express();
 
-app.use(cors());
+app.use(cors(EXPRESS_CORS_OPTIONS));
 app.use(express.json());
 
 // Welcome route
