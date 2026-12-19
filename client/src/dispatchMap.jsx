@@ -1,4 +1,3 @@
-
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   MapContainer,
@@ -10,6 +9,13 @@ import {
 } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import {
+  ArrowRight,
+  Maximize2,
+  PanelRightOpen,
+  Radio,
+  X,
+} from "lucide-react";
 import "./DispatchMap.css";
 import locationConfig from "../../shared/locations.json";
 
@@ -20,20 +26,43 @@ const ACTIVE_STATUSES = ["assigned", "picked_up", "in_transit"];
 const ROUTE_COLORS = {
   assigned: "#f59e0b",
   picked_up: "#38bdf8",
-  in_transit: "#22c55e",
+  in_transit: "#10b981",
 };
 
-const makeIcon = (label, className) =>
+const TRUCK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>`;
+
+const hubIcon = L.divIcon({
+  className: "",
+  html: `<div class="hub-map-marker"></div>`,
+  iconSize: [12, 12],
+  iconAnchor: [6, 6],
+});
+
+const pickupIcon = L.divIcon({
+  className: "",
+  html: `<div class="pickup-map-marker"><span>P</span></div>`,
+  iconSize: [28, 28],
+  iconAnchor: [14, 28],
+});
+
+const dropoffIcon = L.divIcon({
+  className: "",
+  html: `<div class="dropoff-map-marker"><span>D</span></div>`,
+  iconSize: [28, 28],
+  iconAnchor: [14, 28],
+});
+
+const makeDriverIcon = (variant = "available") =>
   L.divIcon({
     className: "",
-    html: `<div class="${className}">${label}</div>`,
-    iconSize: [36, 36],
-    iconAnchor: [18, 18],
+    html: `<div class="driver-map-marker ${variant === "live" ? "is-live" : variant === "busy" ? "is-busy" : ""}">${TRUCK_SVG}</div>`,
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
   });
 
-const driverIcon = makeIcon("🚚", "driver-map-marker");
-const pickupIcon = makeIcon("P", "pickup-map-marker");
-const dropoffIcon = makeIcon("D", "dropoff-map-marker");
+const driverAvailableIcon = makeDriverIcon("available");
+const driverBusyIcon = makeDriverIcon("busy");
+const driverLiveIcon = makeDriverIcon("live");
 
 const routeCache = new Map();
 
@@ -41,12 +70,7 @@ async function fetchRoadRoute(pickup, dropoff, signal) {
   const [pickupLat, pickupLon] = pickup.coords;
   const [dropoffLat, dropoffLon] = dropoff.coords;
 
-  const cacheKey = [
-    pickupLat,
-    pickupLon,
-    dropoffLat,
-    dropoffLon,
-  ].join(",");
+  const cacheKey = [pickupLat, pickupLon, dropoffLat, dropoffLon].join(",");
 
   if (routeCache.has(cacheKey)) {
     return routeCache.get(cacheKey);
@@ -81,9 +105,7 @@ function findLocation(value) {
   if (!normalized) return null;
 
   return (
-    locations.find(
-      (location) => location.name.toLowerCase() === normalized
-    ) ||
+    locations.find((location) => location.name.toLowerCase() === normalized) ||
     locations.find(
       (location) =>
         normalized.includes(location.name.toLowerCase()) ||
@@ -95,9 +117,10 @@ function findLocation(value) {
 
 function getRoutePositions(route) {
   return (
-    route?.geometry?.coordinates?.map(
-      ([longitude, latitude]) => [latitude, longitude]
-    ) || []
+    route?.geometry?.coordinates?.map(([longitude, latitude]) => [
+      latitude,
+      longitude,
+    ]) || []
   );
 }
 
@@ -123,21 +146,16 @@ function getPositionAlongRoute(positions, progress) {
 
   if (totalLength === 0) return positions[0];
 
-  let remaining =
-    Math.max(0, Math.min(1, progress)) * totalLength;
+  let remaining = Math.max(0, Math.min(1, progress)) * totalLength;
 
   for (let i = 0; i < segments.length; i++) {
     if (remaining <= segments[i] || i === segments.length - 1) {
-      const ratio =
-        segments[i] === 0 ? 0 : remaining / segments[i];
+      const ratio = segments[i] === 0 ? 0 : remaining / segments[i];
 
       const [lat1, lon1] = positions[i];
       const [lat2, lon2] = positions[i + 1];
 
-      return [
-        lat1 + (lat2 - lat1) * ratio,
-        lon1 + (lon2 - lon1) * ratio,
-      ];
+      return [lat1 + (lat2 - lat1) * ratio, lon1 + (lon2 - lon1) * ratio];
     }
 
     remaining -= segments[i];
@@ -146,33 +164,20 @@ function getPositionAlongRoute(positions, progress) {
   return positions[positions.length - 1];
 }
 
-function MapControls({ positions }) {
-  const map = useMap();
-
-  function resetView() {
-    if (positions.length > 1) {
-      map.fitBounds(positions, {
-        padding: [45, 45],
-        maxZoom: 14,
-      });
-    } else {
-      map.setView(locations[0].coords, 12);
-    }
-  }
-
-  return (
-    <button
-      className="map-reset-button"
-      type="button"
-      onClick={resetView}
-    >
-      Fit fleet / Reset
-    </button>
-  );
-}
-
 function formatStatus(status) {
-  return String(status || "unknown").replaceAll("_", " ");
+  const value = String(status || "unknown").toLowerCase();
+  const labels = {
+    pending: "Pending",
+    waiting: "Waiting",
+    assigned: "Assigned",
+    picked_up: "Picked up",
+    in_transit: "In transit",
+    delivered: "Delivered",
+    completed: "Completed",
+    failed: "Failed",
+    delayed: "Delayed",
+  };
+  return labels[value] || value.replaceAll("_", " ");
 }
 
 function getTrackingPosition(tracking) {
@@ -184,47 +189,86 @@ function getTrackingPosition(tracking) {
     return null;
   }
 
-  return [
-    Number(tracking.latitude),
-    Number(tracking.longitude),
-  ];
+  return [Number(tracking.latitude), Number(tracking.longitude)];
+}
+
+function MapControls({ positions, focusKey, focusPositions }) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (focusKey && focusPositions.length > 1) {
+      map.fitBounds(focusPositions, {
+        padding: [52, 52],
+        maxZoom: 13,
+        animate: true,
+      });
+    }
+  }, [map, focusKey, focusPositions]);
+
+  function resetView() {
+    if (positions.length > 1) {
+      map.fitBounds(positions, {
+        padding: [48, 48],
+        maxZoom: 13,
+      });
+    } else {
+      map.setView(locations[0].coords, 12);
+    }
+  }
+
+  return (
+    <div className="map-overlay-actions">
+      <button
+        className="map-reset-button"
+        type="button"
+        onClick={resetView}
+        title="Fit all active routes in view"
+      >
+        <Maximize2 size={13} />
+        Fit fleet
+      </button>
+    </div>
+  );
 }
 
 export default function DispatchMap({
   deliveries = [],
   drivers = [],
   trackingPositions = {},
+  theme = "dark",
+  selectedDeliveryId,
+  onSelectDelivery,
+  onInspectDelivery,
 }) {
-  const [selected, setSelected] = useState("all");
+  const [internalSelected, setInternalSelected] = useState("all");
+  const selected =
+    selectedDeliveryId !== undefined ? String(selectedDeliveryId || "all") : internalSelected;
+
   const [route, setRoute] = useState(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState("");
   const [animatedPositions, setAnimatedPositions] = useState({});
   const [fleetRoutes, setFleetRoutes] = useState({});
 
+  function selectDelivery(id) {
+    const next = String(id || "all");
+    if (onSelectDelivery) {
+      onSelectDelivery(next === "all" ? null : next);
+    } else {
+      setInternalSelected(next);
+    }
+  }
+
   const selectedDelivery = deliveries.find(
     (delivery) => String(delivery.id) === selected
   );
 
-  const pickup = selectedDelivery
-    ? findLocation(selectedDelivery.pickup)
-    : null;
+  const pickup = selectedDelivery ? findLocation(selectedDelivery.pickup) : null;
+  const dropoff = selectedDelivery ? findLocation(selectedDelivery.dropoff) : null;
 
-  const dropoff = selectedDelivery
-    ? findLocation(selectedDelivery.dropoff)
-    : null;
-
-  const status = String(
-    selectedDelivery?.status || ""
-  ).toLowerCase();
-
-  const priority = selectedDelivery?.priority || "—";
-
-  const selectedTracking =
-    trackingPositions[String(selectedDelivery?.id)];
-
-  const selectedGpsPosition =
-    getTrackingPosition(selectedTracking);
+  const status = String(selectedDelivery?.status || "").toLowerCase();
+  const selectedTracking = trackingPositions[String(selectedDelivery?.id)];
+  const selectedGpsPosition = getTrackingPosition(selectedTracking);
 
   const statusSteps = [
     { key: "assigned", label: "Assigned" },
@@ -233,16 +277,16 @@ export default function DispatchMap({
     { key: "delivered", label: "Delivered" },
   ];
 
+  const normalizedStepStatus = status === "completed" ? "delivered" : status;
   const currentStep = Math.max(
     0,
-    statusSteps.findIndex((step) => step.key === status)
+    statusSteps.findIndex((step) => step.key === normalizedStepStatus)
   );
 
   const progressPercentage =
-    selectedTracking?.progressPercentage != null &&
-    status === "in_transit"
-      ? Number(selectedTracking.progressPercentage)
-      : status === "delivered"
+    selectedTracking?.progressPercentage != null && status === "in_transit"
+      ? Math.min(100, Math.max(0, Number(selectedTracking.progressPercentage)))
+      : status === "delivered" || status === "completed"
         ? 100
         : status === "in_transit"
           ? 75
@@ -252,61 +296,39 @@ export default function DispatchMap({
 
   const assignedDriver = selectedDelivery?.driver_id
     ? drivers.find(
-        (driver) =>
-          Number(driver.id) === Number(selectedDelivery.driver_id)
+        (driver) => Number(driver.id) === Number(selectedDelivery.driver_id)
       )
     : null;
 
-  // Fleet overview from actual API data.
   const activeDeliveries = useMemo(
     () =>
       deliveries.filter((delivery) =>
-        ACTIVE_STATUSES.includes(
-          String(delivery.status || "").toLowerCase()
-        )
+        ACTIVE_STATUSES.includes(String(delivery.status || "").toLowerCase())
       ),
     [deliveries]
   );
 
-  const completedCount = deliveries.filter((delivery) =>
-    ["delivered", "completed"].includes(
-      String(delivery.status || "").toLowerCase()
-    )
-  ).length;
-
   const availableDrivers = drivers.filter(
-    (driver) =>
-      String(driver.status || "").toLowerCase() === "available"
+    (driver) => String(driver.status || "").toLowerCase() === "available"
   ).length;
 
-  const busyDrivers = drivers.filter(
-    (driver) =>
-      String(driver.status || "").toLowerCase() === "busy"
-  ).length;
-
-  // Fetch routes for up to four other active deliveries.
   const additionalRouteDeliveries = useMemo(
     () =>
       activeDeliveries
-        .filter(
-          (delivery) => String(delivery.id) !== selected
-        )
+        .filter((delivery) => String(delivery.id) !== selected)
         .filter(
           (delivery) =>
-            findLocation(delivery.pickup) &&
-            findLocation(delivery.dropoff)
+            findLocation(delivery.pickup) && findLocation(delivery.dropoff)
         )
         .slice(0, 4),
     [activeDeliveries, selected]
   );
 
-  // Load additional fleet routes sequentially.
   useEffect(() => {
     const controller = new AbortController();
 
     async function loadFleetRoutes() {
       setFleetRoutes({});
-
       const nextRoutes = {};
 
       for (const delivery of additionalRouteDeliveries) {
@@ -344,12 +366,8 @@ export default function DispatchMap({
     return () => controller.abort();
   }, [additionalRouteDeliveries]);
 
-  const routePositions = useMemo(
-    () => getRoutePositions(route),
-    [route]
-  );
+  const routePositions = useMemo(() => getRoutePositions(route), [route]);
 
-  // Fetch the selected delivery's road route.
   useEffect(() => {
     if (!pickup || !dropoff) {
       setRoute(null);
@@ -376,9 +394,7 @@ export default function DispatchMap({
       } catch (error) {
         if (error.name !== "AbortError") {
           console.error("Route loading error:", error);
-          setRouteError(
-            error.message || "Could not load road route."
-          );
+          setRouteError(error.message || "Could not load road route.");
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -392,22 +408,16 @@ export default function DispatchMap({
     return () => controller.abort();
   }, [pickup, dropoff]);
 
-  // Build fallback routes for in-transit deliveries.
-  // Backend GPS coordinates take priority over this animation.
   const animationRoutes = useMemo(() => {
     const result = {};
 
     for (const delivery of activeDeliveries) {
-      const deliveryStatus = String(
-        delivery.status || ""
-      ).toLowerCase();
+      const deliveryStatus = String(delivery.status || "").toLowerCase();
 
       if (deliveryStatus !== "in_transit") continue;
 
       const deliveryRoute =
-        String(delivery.id) === selected
-          ? route
-          : fleetRoutes[delivery.id];
+        String(delivery.id) === selected ? route : fleetRoutes[delivery.id];
 
       const positions = getRoutePositions(deliveryRoute);
 
@@ -419,7 +429,6 @@ export default function DispatchMap({
     return result;
   }, [activeDeliveries, selected, route, fleetRoutes]);
 
-  // Keep the original local animation as a fallback.
   useEffect(() => {
     const deliveryIds = Object.keys(animationRoutes);
 
@@ -433,11 +442,9 @@ export default function DispatchMap({
 
     setAnimatedPositions((previous) => {
       const next = { ...previous };
-
       deliveryIds.forEach((id) => {
         next[id] = animationRoutes[id][0];
       });
-
       return next;
     });
 
@@ -446,12 +453,8 @@ export default function DispatchMap({
       const progress = Math.min(elapsed / duration, 1);
 
       const nextPositions = {};
-
       deliveryIds.forEach((id) => {
-        nextPositions[id] = getPositionAlongRoute(
-          animationRoutes[id],
-          progress
-        );
+        nextPositions[id] = getPositionAlongRoute(animationRoutes[id], progress);
       });
 
       setAnimatedPositions((previous) => ({
@@ -467,603 +470,463 @@ export default function DispatchMap({
     return () => clearInterval(interval);
   }, [animationRoutes]);
 
-  const isTracking =
-    status === "in_transit" || status === "delivered";
+  const isTracking = status === "in_transit" || status === "delivered";
 
-  // Backend GPS is the primary source of the selected truck position.
   const truckPosition =
     selectedGpsPosition ||
     (status === "delivered" && routePositions.length > 1
       ? routePositions[routePositions.length - 1]
       : animatedPositions[String(selectedDelivery?.id)] || null);
 
-  const distanceKm = route
-    ? (route.distance / 1000).toFixed(2)
-    : null;
+  const distanceKm = route ? (route.distance / 1000).toFixed(2) : null;
+  const durationMinutes = route ? Math.round(route.duration / 60) : null;
 
-  const durationMinutes = route
-    ? Math.round(route.duration / 60)
-    : null;
-
-  // Combine all known route points for the map's fit control.
   const allMapPositions = useMemo(() => {
-    const positions = [...routePositions];
+    const positions = locations.map((loc) => loc.coords);
+
+    positions.push(...routePositions);
 
     for (const roadRoute of Object.values(fleetRoutes)) {
       positions.push(...getRoutePositions(roadRoute));
     }
 
-    if (pickup) positions.push(pickup.coords);
-    if (dropoff) positions.push(dropoff.coords);
-
-    for (const delivery of additionalRouteDeliveries) {
-      const p = findLocation(delivery.pickup);
-      const d = findLocation(delivery.dropoff);
-
-      if (p) positions.push(p.coords);
-      if (d) positions.push(d.coords);
-    }
-
     return positions;
-  }, [
-    routePositions,
-    fleetRoutes,
-    pickup,
-    dropoff,
-    additionalRouteDeliveries,
-  ]);
+  }, [routePositions, fleetRoutes]);
 
-  function selectDelivery(id) {
-    setSelected(String(id));
-  }
+  const focusPositions = useMemo(() => {
+    if (routePositions.length > 1) return routePositions;
+    const pts = [];
+    if (pickup) pts.push(pickup.coords);
+    if (dropoff) pts.push(dropoff.coords);
+    return pts;
+  }, [routePositions, pickup, dropoff]);
+
+  const tileUrl =
+    theme === "light"
+      ? "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
+      : "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
+
+  const tileAttribution =
+    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
 
   return (
     <section className="map-panel">
       <div className="map-panel-header">
-        <div>
+        <div className="map-panel-title">
           <span className="map-eyebrow">
-            FLEET OPERATIONS · LIVE QUEUE DATA
+            <span className="map-eyebrow-dot" />
+            Live Fleet Telemetry
           </span>
-          <h3>Fleet command center</h3>
-          <p>
-            Delivery routes, driver assignments and dispatch activity.
-          </p>
+          <h3>Fleet command map</h3>
+          <p>OSRM road geometry with real-time Socket.IO GPS coordinates.</p>
         </div>
 
-        <select
-          value={selected}
-          onChange={(event) => selectDelivery(event.target.value)}
-          aria-label="Select delivery"
-        >
-          <option value="all">Select a delivery</option>
-
-          {deliveries.map((delivery) => (
-            <option
-              key={delivery.id}
-              value={String(delivery.id)}
-            >
-              Job #{delivery.id} · {formatStatus(delivery.status)}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* Fleet metrics */}
-      <div className="fleet-metrics">
-        <div className="fleet-metric-card">
-          <span className="fleet-metric-label">ACTIVE DELIVERIES</span>
-          <strong>{activeDeliveries.length}</strong>
-          <span className="fleet-metric-hint">Assigned and in progress</span>
-        </div>
-
-        <div className="fleet-metric-card">
-          <span className="fleet-metric-label">AVAILABLE DRIVERS</span>
-          <strong>{availableDrivers}</strong>
-          <span className="fleet-metric-hint">Ready for assignment</span>
-        </div>
-
-        <div className="fleet-metric-card">
-          <span className="fleet-metric-label">BUSY DRIVERS</span>
-          <strong>{busyDrivers}</strong>
-          <span className="fleet-metric-hint">Currently assigned</span>
-        </div>
-
-        <div className="fleet-metric-card">
-          <span className="fleet-metric-label">COMPLETED</span>
-          <strong>{completedCount}</strong>
-          <span className="fleet-metric-hint">In loaded delivery records</span>
-        </div>
-      </div>
-
-      {selectedDelivery && (
-        <div className="selected-delivery-details">
-          {[
-            ["JOB", `#${selectedDelivery.id}`],
-            ["PICKUP", selectedDelivery.pickup],
-            ["DROP-OFF", selectedDelivery.dropoff],
-            ["STATUS", selectedDelivery.status],
-            ["PRIORITY", priority],
-          ].map(([label, value]) => (
-            <div className="selected-detail-card" key={label}>
-              <span>{label}</span>
-              <strong>{String(value || "—")}</strong>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {selectedDelivery && (
-        <div className="selected-route-metrics">
-          <div>
-            <span>ROAD DISTANCE</span>
-            <strong>
-              {routeLoading
-                ? "Loading..."
-                : distanceKm
-                  ? `${distanceKm} km`
-                  : "—"}
-            </strong>
-          </div>
-
-          <div>
-            <span>ESTIMATED DRIVING TIME</span>
-            <strong>
-              {routeLoading
-                ? "Loading..."
-                : durationMinutes !== null
-                  ? `${durationMinutes} min`
-                  : "—"}
-            </strong>
-          </div>
-        </div>
-      )}
-
-      {selectedDelivery && (
-        <div className="delivery-tracking-panel">
-          <div className="tracking-heading">
-            <div>
-              <span className="tracking-label">DELIVERY LIFECYCLE</span>
-              <h4>Delivery progress</h4>
-            </div>
-            <strong>{progressPercentage}%</strong>
-          </div>
-
-          <div className="tracking-progress-track">
-            <div
-              className="tracking-progress-fill"
-              style={{ width: `${progressPercentage}%` }}
-            />
-          </div>
-
-          <div className="tracking-steps">
-            {statusSteps.map((step, index) => {
-              const completed = index <= currentStep;
-              const active = index === currentStep;
-
-              return (
-                <div
-                  key={step.key}
-                  className={`tracking-step ${
-                    completed ? "completed" : ""
-                  } ${active ? "active" : ""}`}
-                >
-                  <span className="tracking-step-dot">
-                    {index < currentStep ? "✓" : index + 1}
-                  </span>
-                  <span>{step.label}</span>
-                </div>
-              );
-            })}
-          </div>
-
-          {selectedTracking && (
-            <div className="selected-route-metrics">
-              <div>
-                <span>SIMULATED SPEED</span>
-                <strong>
-                  {Number(selectedTracking.speedKmph || 0).toFixed(1)} km/h
-                </strong>
-              </div>
-
-              <div>
-                <span>REMAINING DISTANCE</span>
-                <strong>
-                  {selectedTracking.remainingDistanceKm != null
-                    ? `${Number(
-                        selectedTracking.remainingDistanceKm
-                      ).toFixed(2)} km`
-                    : "—"}
-                </strong>
-              </div>
-            </div>
-          )}
-
-          <div className="driver-info-card">
-            <div className="driver-info-icon">🚚</div>
-
-            <div className="driver-info-content">
-              <span className="tracking-label">ASSIGNED DRIVER</span>
-              <strong>
-                {assignedDriver?.name ||
-                  "Awaiting driver information"}
-              </strong>
-              <span>
-                {assignedDriver
-                  ? `Stored location: ${
-                      assignedDriver.location || "Unavailable"
-                    }`
-                  : "Driver details are not currently available"}
-              </span>
-            </div>
-
-            <span className="driver-status">
-              {assignedDriver?.status || "—"}
+        <div className="map-header-controls">
+          <div className="map-hud-pills">
+            <span className="map-hud-pill is-live">
+              Active <strong>{activeDeliveries.length}</strong>
+            </span>
+            <span className="map-hud-pill">
+              Ready <strong>{availableDrivers}</strong>
             </span>
           </div>
 
-          <div className="tracking-demo-note">
-            <span>●</span>
-            {selectedTracking
-              ? "Backend GPS simulation · OSRM road coordinates"
-              : "Waiting for backend GPS updates..."}
+          <select
+            className="map-select"
+            value={selected}
+            onChange={(event) => selectDelivery(event.target.value)}
+            aria-label="Select delivery on map"
+          >
+            <option value="all">All active routes</option>
+            {deliveries.map((delivery) => (
+              <option key={delivery.id} value={String(delivery.id)}>
+                Job #{delivery.id} · {formatStatus(delivery.status)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="dispatch-map">
+        <MapContainer
+          center={locations[0].coords}
+          zoom={11}
+          scrollWheelZoom
+          className="leaflet-map"
+        >
+          <TileLayer
+            key={theme}
+            attribution={tileAttribution}
+            url={tileUrl}
+            subdomains="abcd"
+            maxZoom={19}
+          />
+
+          <MapControls
+            positions={allMapPositions}
+            focusKey={selected !== "all" ? `${selected}-${focusPositions.length}` : ""}
+            focusPositions={focusPositions}
+          />
+
+          {/* Neutral hub dots so idle locations don't collide with active route pins */}
+          {locations.map((location) => (
+            <Marker
+              key={location.name}
+              position={location.coords}
+              icon={hubIcon}
+            >
+              <Popup>
+                <strong>{location.name}</strong>
+                <br />
+                Dispatch hub
+              </Popup>
+            </Marker>
+          ))}
+
+          {/* Stored driver positions */}
+          {drivers.map((driver) => {
+            const driverLocation = findLocation(driver.location);
+            if (!driverLocation) return null;
+
+            if (
+              isTracking &&
+              assignedDriver &&
+              Number(driver.id) === Number(assignedDriver.id)
+            ) {
+              return null;
+            }
+
+            const driverStatus = String(driver.status || "").toLowerCase();
+
+            return (
+              <Marker
+                key={driver.id}
+                position={driverLocation.coords}
+                icon={
+                  driverStatus === "busy"
+                    ? driverBusyIcon
+                    : driverAvailableIcon
+                }
+              >
+                <Popup>
+                  <strong>{driver.name}</strong>
+                  <br />
+                  Hub: {driver.location}
+                  <br />
+                  Status: {formatStatus(driver.status)}
+                </Popup>
+              </Marker>
+            );
+          })}
+
+          {/* Other active delivery routes and vehicles */}
+          {additionalRouteDeliveries.map((delivery) => {
+            const roadRoute = fleetRoutes[delivery.id];
+            const positions = getRoutePositions(roadRoute);
+            const deliveryStatus = String(delivery.status || "").toLowerCase();
+            const routeColor = ROUTE_COLORS[deliveryStatus] || "#818cf8";
+            const routePickup = findLocation(delivery.pickup);
+            const routeDropoff = findLocation(delivery.dropoff);
+
+            const liveTracking = trackingPositions[String(delivery.id)];
+            const liveTruckPosition = getTrackingPosition(liveTracking);
+            const otherTruckPosition =
+              liveTruckPosition || animatedPositions[String(delivery.id)];
+
+            const otherDriver = drivers.find(
+              (driver) => Number(driver.id) === Number(delivery.driver_id)
+            );
+
+            return (
+              <Fragment key={delivery.id}>
+                {positions.length > 1 && (
+                  <Polyline
+                    positions={positions}
+                    pathOptions={{
+                      color: routeColor,
+                      weight: 3.5,
+                      opacity: 0.72,
+                      dashArray: "7 6",
+                    }}
+                    eventHandlers={{
+                      click: () => selectDelivery(delivery.id),
+                    }}
+                  />
+                )}
+
+                {selected === "all" && routePickup && (
+                  <Marker
+                    position={routePickup.coords}
+                    icon={pickupIcon}
+                    eventHandlers={{
+                      click: () => selectDelivery(delivery.id),
+                    }}
+                  >
+                    <Popup>
+                      <strong>Job #{delivery.id} pickup</strong>
+                      <br />
+                      {delivery.pickup}
+                    </Popup>
+                  </Marker>
+                )}
+
+                {selected === "all" && routeDropoff && (
+                  <Marker
+                    position={routeDropoff.coords}
+                    icon={dropoffIcon}
+                    eventHandlers={{
+                      click: () => selectDelivery(delivery.id),
+                    }}
+                  >
+                    <Popup>
+                      <strong>Job #{delivery.id} drop-off</strong>
+                      <br />
+                      {delivery.dropoff}
+                    </Popup>
+                  </Marker>
+                )}
+
+                {deliveryStatus === "in_transit" && otherTruckPosition && (
+                  <Marker
+                    position={otherTruckPosition}
+                    icon={driverLiveIcon}
+                    eventHandlers={{
+                      click: () => selectDelivery(delivery.id),
+                    }}
+                  >
+                    <Popup>
+                      <strong>{otherDriver?.name || "Delivery vehicle"}</strong>
+                      <br />
+                      Job #{delivery.id} · In transit
+                      <br />
+                      {liveTruckPosition
+                        ? "Live GPS simulation"
+                        : "Fallback road animation"}
+                    </Popup>
+                  </Marker>
+                )}
+              </Fragment>
+            );
+          })}
+
+          {/* Highlighted selected delivery route */}
+          {routePositions.length > 1 && (
+            <>
+              <Polyline
+                positions={routePositions}
+                pathOptions={{
+                  color: "#818cf8",
+                  weight: 10,
+                  opacity: 0.22,
+                }}
+              />
+              <Polyline
+                positions={routePositions}
+                pathOptions={{
+                  color: "#818cf8",
+                  weight: 4.5,
+                  opacity: 1,
+                }}
+              />
+            </>
+          )}
+
+          {pickup && (
+            <Marker position={pickup.coords} icon={pickupIcon}>
+              <Popup>
+                <strong>Pickup · Job #{selectedDelivery.id}</strong>
+                <br />
+                {selectedDelivery.pickup}
+              </Popup>
+            </Marker>
+          )}
+
+          {dropoff && (
+            <Marker position={dropoff.coords} icon={dropoffIcon}>
+              <Popup>
+                <strong>Drop-off · Job #{selectedDelivery.id}</strong>
+                <br />
+                {selectedDelivery.dropoff}
+              </Popup>
+            </Marker>
+          )}
+
+          {truckPosition && (
+            <Marker position={truckPosition} icon={driverLiveIcon}>
+              <Popup>
+                <strong>{assignedDriver?.name || "Delivery vehicle"}</strong>
+                <br />
+                Job #{selectedDelivery?.id} · {formatStatus(status)}
+                <br />
+                {selectedGpsPosition
+                  ? "Backend GPS simulation · OSRM route"
+                  : "Fallback simulated movement"}
+              </Popup>
+            </Marker>
+          )}
+        </MapContainer>
+
+        <div className="map-status-overlay">
+          <Radio size={13} />
+          {selectedDelivery ? (
+            routeLoading ? (
+              <span>Calculating OSRM road route…</span>
+            ) : routeError ? (
+              <span className="map-overlay-error">{routeError}</span>
+            ) : selectedGpsPosition ? (
+              <span>
+                GPS locked · <strong>#{selectedDelivery.id}</strong>
+              </span>
+            ) : (
+              <span>
+                Viewing <strong>#{selectedDelivery.id}</strong>
+                {distanceKm ? ` · ${distanceKm} km` : ""}
+              </span>
+            )
+          ) : (
+            <span>Click any route or job row to focus telemetry</span>
+          )}
+        </div>
+      </div>
+
+      {/* Compact Telemetry Dock for Selected Delivery */}
+      {selectedDelivery && (
+        <div className="selected-delivery-dock">
+          <div className="dock-top-row">
+            <div className="dock-route">
+              <span className="dock-job-id">#{selectedDelivery.id}</span>
+              <span className="dock-route-text">
+                {selectedDelivery.pickup}
+                <ArrowRight size={13} />
+                {selectedDelivery.dropoff}
+              </span>
+              <span className={`status-badge ${status}`}>
+                {formatStatus(status)}
+              </span>
+              <span className={`priority ${selectedDelivery.priority}`}>
+                {selectedDelivery.priority || "normal"}
+              </span>
+            </div>
+
+            <div className="dock-actions">
+              {onInspectDelivery && (
+                <button
+                  type="button"
+                  className="dock-inspect-button"
+                  onClick={() => onInspectDelivery(selectedDelivery.id)}
+                >
+                  <PanelRightOpen size={13} />
+                  Timeline & ML
+                </button>
+              )}
+              <button
+                type="button"
+                className="dock-clear-button"
+                onClick={() => selectDelivery("all")}
+                aria-label="Clear map selection"
+                title="Show all routes"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div className="dock-metrics-grid">
+            <div className="dock-metric">
+              <span>Road distance</span>
+              <strong>
+                {routeLoading ? "…" : distanceKm ? `${distanceKm} km` : "—"}
+              </strong>
+            </div>
+            <div className="dock-metric">
+              <span>Est. drive time</span>
+              <strong>
+                {routeLoading
+                  ? "…"
+                  : durationMinutes !== null
+                    ? `${durationMinutes} min`
+                    : "—"}
+              </strong>
+            </div>
+            <div className="dock-metric">
+              <span>Sim. speed</span>
+              <strong>
+                {selectedTracking
+                  ? `${Number(selectedTracking.speedKmph || 0).toFixed(1)} km/h`
+                  : "—"}
+              </strong>
+            </div>
+            <div className="dock-metric">
+              <span>Remaining</span>
+              <strong>
+                {selectedTracking?.remainingDistanceKm != null
+                  ? `${Number(selectedTracking.remainingDistanceKm).toFixed(2)} km`
+                  : `${progressPercentage}% done`}
+              </strong>
+            </div>
+          </div>
+
+          <div className="dock-progress">
+            <div className="tracking-progress-track">
+              <div
+                className="tracking-progress-fill"
+                style={{ width: `${progressPercentage}%` }}
+              />
+            </div>
+
+            <div className="dock-steps">
+              <div className="dock-steps-list">
+                {statusSteps.map((step, index) => {
+                  const completed = index <= currentStep;
+                  const active = index === currentStep;
+                  return (
+                    <span
+                      key={step.key}
+                      className={`tracking-step-inline ${
+                        completed ? "completed" : ""
+                      } ${active ? "active" : ""}`}
+                    >
+                      <i />
+                      {step.label}
+                    </span>
+                  );
+                })}
+              </div>
+
+              <span className="dock-driver-chip">
+                <span className="dock-driver-chip-dot" />
+                {assignedDriver ? (
+                  <>
+                    Driver <strong>{assignedDriver.name}</strong>
+                  </>
+                ) : (
+                  "Awaiting driver"
+                )}
+              </span>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Map and fleet sidebar */}
-      <div className="fleet-command-layout">
-        <div className="fleet-map-column">
-          <div className="dispatch-map">
-            <MapContainer
-              center={locations[0].coords}
-              zoom={12}
-              scrollWheelZoom
-              className="leaflet-map"
-            >
-              <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-              />
-
-              <MapControls positions={allMapPositions} />
-
-              {locations.map((location) => (
-                <Marker
-                  key={location.name}
-                  position={location.coords}
-                  icon={pickupIcon}
-                >
-                  <Popup>
-                    <strong>{location.name}</strong>
-                    <br />
-                    Mapped location
-                  </Popup>
-                </Marker>
-              ))}
-
-              {/* Stored driver locations */}
-              {drivers.map((driver) => {
-                const driverLocation = findLocation(driver.location);
-
-                if (!driverLocation) return null;
-
-                if (
-                  isTracking &&
-                  assignedDriver &&
-                  Number(driver.id) === Number(assignedDriver.id)
-                ) {
-                  return null;
-                }
-
-                return (
-                  <Marker
-                    key={driver.id}
-                    position={driverLocation.coords}
-                    icon={driverIcon}
-                  >
-                    <Popup>
-                      <strong>{driver.name}</strong>
-                      <br />
-                      Location: {driver.location}
-                      <br />
-                      Status: {driver.status}
-                      <br />
-                      Stored location — not live GPS.
-                    </Popup>
-                  </Marker>
-                );
-              })}
-
-              {/* Other active delivery routes and trucks */}
-              {additionalRouteDeliveries.map((delivery) => {
-                const roadRoute = fleetRoutes[delivery.id];
-                const positions = getRoutePositions(roadRoute);
-
-                const deliveryStatus = String(
-                  delivery.status || ""
-                ).toLowerCase();
-
-                const routeColor =
-                  ROUTE_COLORS[deliveryStatus] || "#818cf8";
-
-                const routePickup = findLocation(delivery.pickup);
-                const routeDropoff = findLocation(delivery.dropoff);
-
-                const liveTracking =
-                  trackingPositions[String(delivery.id)];
-
-                const liveTruckPosition =
-                  getTrackingPosition(liveTracking);
-
-                const otherTruckPosition =
-                  liveTruckPosition ||
-                  animatedPositions[String(delivery.id)];
-
-                const otherDriver = drivers.find(
-                  (driver) =>
-                    Number(driver.id) === Number(delivery.driver_id)
-                );
-
-                return (
-                  <Fragment key={delivery.id}>
-                    {positions.length > 1 && (
-                      <Polyline
-                        positions={positions}
-                        pathOptions={{
-                          color: routeColor,
-                          weight: 4,
-                          opacity: 0.8,
-                          dashArray: "8 7",
-                        }}
-                        eventHandlers={{
-                          click: () =>
-                            selectDelivery(delivery.id),
-                        }}
-                      />
-                    )}
-
-                    {routePickup && (
-                      <Marker
-                        position={routePickup.coords}
-                        icon={pickupIcon}
-                        eventHandlers={{
-                          click: () =>
-                            selectDelivery(delivery.id),
-                        }}
-                      >
-                        <Popup>
-                          <strong>Job #{delivery.id} pickup</strong>
-                          <br />
-                          {delivery.pickup}
-                          <br />
-                          Click the route or marker to select this job.
-                        </Popup>
-                      </Marker>
-                    )}
-
-                    {routeDropoff && (
-                      <Marker
-                        position={routeDropoff.coords}
-                        icon={dropoffIcon}
-                        eventHandlers={{
-                          click: () =>
-                            selectDelivery(delivery.id),
-                        }}
-                      >
-                        <Popup>
-                          <strong>Job #{delivery.id} drop-off</strong>
-                          <br />
-                          {delivery.dropoff}
-                        </Popup>
-                      </Marker>
-                    )}
-
-                    {deliveryStatus === "in_transit" &&
-                      otherTruckPosition && (
-                        <Marker
-                          position={otherTruckPosition}
-                          icon={driverIcon}
-                        >
-                          <Popup>
-                            <strong>
-                              {otherDriver?.name || "Delivery truck"}
-                            </strong>
-                            <br />
-                            Job #{delivery.id}
-                            <br />
-                            Status: In transit
-                            <br />
-                            {liveTruckPosition
-                              ? "Backend GPS simulation · OSRM road route"
-                              : "Fallback route animation"}
-                          </Popup>
-                        </Marker>
-                      )}
-                  </Fragment>
-                );
-              })}
-
-              {/* Selected delivery route */}
-              {routePositions.length > 1 && (
-                <Polyline
-                  positions={routePositions}
-                  pathOptions={{
-                    color: "#818cf8",
-                    weight: 7,
-                    opacity: 1,
-                  }}
-                />
-              )}
-
-              {pickup && (
-                <Marker position={pickup.coords} icon={pickupIcon}>
-                  <Popup>
-                    <strong>Pickup · Job #{selectedDelivery.id}</strong>
-                    <br />
-                    {selectedDelivery.pickup}
-                  </Popup>
-                </Marker>
-              )}
-
-              {dropoff && (
-                <Marker position={dropoff.coords} icon={dropoffIcon}>
-                  <Popup>
-                    <strong>Drop-off · Job #{selectedDelivery.id}</strong>
-                    <br />
-                    {selectedDelivery.dropoff}
-                  </Popup>
-                </Marker>
-              )}
-
-              {truckPosition && (
-                <Marker position={truckPosition} icon={driverIcon}>
-                  <Popup>
-                    <strong>
-                      {assignedDriver?.name || "Delivery truck"}
-                    </strong>
-                    <br />
-                    Job #{selectedDelivery?.id}
-                    <br />
-                    Status: {formatStatus(status)}
-                    <br />
-                    {selectedGpsPosition
-                      ? "Backend GPS simulation · OSRM road route"
-                      : "Fallback simulated movement"}
-                  </Popup>
-                </Marker>
-              )}
-            </MapContainer>
-          </div>
-
-          <div className="map-legend">
-            <span><i className="legend-pickup" /> Pickup</span>
-            <span><i className="legend-dropoff" /> Drop-off</span>
-            <span>🚚 Simulated GPS truck</span>
-          </div>
-
-          <div className="fleet-map-note">
-            {selectedDelivery
-              ? routeLoading
-                ? "Calculating the selected delivery's road route..."
-                : routeError
-                  ? `Selected route unavailable: ${routeError}`
-                  : selectedGpsPosition
-                    ? "Truck position is received from backend GPS simulation and follows OSRM road geometry."
-                    : status === "in_transit" && truckPosition
-                      ? "Waiting for backend GPS. Showing fallback road animation."
-                      : "Routes use OSRM road data and OpenStreetMap. Travel times are estimates, not live traffic."
-              : "Select a delivery from the list or click an active delivery route to inspect it."}
-          </div>
+      <div className="map-footer">
+        <div className="map-legend">
+          <span>
+            <i className="legend-pickup" /> Pickup
+          </span>
+          <span>
+            <i className="legend-dropoff" /> Drop-off
+          </span>
+          <span>
+            <i className="legend-driver" /> Live GPS vehicle
+          </span>
+          <span>
+            <i className="legend-hub" /> Dispatch hub
+          </span>
         </div>
 
-        {/* Driver and active delivery sidebar */}
-        <aside className="fleet-sidebar">
-          <div className="fleet-sidebar-section">
-            <div className="fleet-sidebar-heading">
-              <div>
-                <span>OPERATIONS</span>
-                <h4>Active deliveries</h4>
-              </div>
-              <strong>{activeDeliveries.length}</strong>
-            </div>
-
-            {activeDeliveries.length === 0 ? (
-              <p className="fleet-empty">
-                No active deliveries right now.
-              </p>
-            ) : (
-              <div className="fleet-delivery-list">
-                {activeDeliveries.map((delivery) => {
-                  const active = String(delivery.id) === selected;
-                  const driver = drivers.find(
-                    (item) =>
-                      Number(item.id) === Number(delivery.driver_id)
-                  );
-
-                  return (
-                    <button
-                      type="button"
-                      key={delivery.id}
-                      className={`fleet-delivery-item ${
-                        active ? "selected" : ""
-                      }`}
-                      onClick={() => selectDelivery(delivery.id)}
-                    >
-                      <div className="fleet-item-top">
-                        <strong>Job #{delivery.id}</strong>
-                        <span
-                          className={`fleet-status-dot ${
-                            String(delivery.status).toLowerCase()
-                          }`}
-                        />
-                      </div>
-
-                      <span className="fleet-item-route">
-                        {delivery.pickup} → {delivery.dropoff}
-                      </span>
-
-                      <span className="fleet-item-driver">
-                        {driver?.name || "Driver not assigned"}
-                      </span>
-
-                      <span className="fleet-item-status">
-                        {formatStatus(delivery.status)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="fleet-sidebar-section">
-            <div className="fleet-sidebar-heading">
-              <div>
-                <span>PERSONNEL</span>
-                <h4>Driver activity</h4>
-              </div>
-              <strong>{drivers.length}</strong>
-            </div>
-
-            <div className="fleet-driver-list">
-              {drivers.map((driver) => {
-                const driverDelivery = deliveries.find(
-                  (delivery) =>
-                    Number(delivery.driver_id) === Number(driver.id) &&
-                    ACTIVE_STATUSES.includes(
-                      String(delivery.status || "").toLowerCase()
-                    )
-                );
-
-                const driverStatus = String(
-                  driver.status || "unknown"
-                ).toLowerCase();
-
-                return (
-                  <div className="fleet-driver-item" key={driver.id}>
-                    <div className="fleet-driver-avatar">🚚</div>
-
-                    <div className="fleet-driver-details">
-                      <strong>{driver.name}</strong>
-                      <span>{driver.location || "Location unavailable"}</span>
-                      <span>
-                        {driverDelivery
-                          ? `Working on Job #${driverDelivery.id}`
-                          : `${driver.deliveriesCompleted || 0} completed deliveries`}
-                      </span>
-                    </div>
-
-                    <span
-                      className={`fleet-driver-status ${driverStatus}`}
-                    >
-                      {driverStatus}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </aside>
+        <span className="fleet-map-note">
+          Estimates use OSRM road data · Not live traffic
+        </span>
       </div>
     </section>
   );
